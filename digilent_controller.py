@@ -157,16 +157,16 @@ if __name__ == "__main__":
                 check_done(done, LA_RATE, START_F)
                 vals = np.linspace(-0.75, 0.75, 17)
                 rows = []
-                for vd in np.arange(-1.0, 1.0, 0.002):
+                for vd in np.arange(-0.85, 0.85, 0.001):
                     bias.set_vin_diff(bias.BIAS["vcm"], vd)
                     time.sleep(0.05)
                     codes, done = read_codes(device, LA_RATE, LA_N)
                     m = int(np.median(codes))
                     print(f"vd={vd:+.3f} V, code={m:3d}, bits={m:08b}")
-                    rows.append((round(vd,4), m, f"{m:08b}"))
+                    rows.append((round(vd,4), m, f"{m:08b}", round(codes.mean(), 3), codes.min(), codes.max()))
 
                 fname = f"ramp_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
-                np.savetxt(fname, rows, fmt="%s", delimiter=",", header="vd,code,bits", comments="")
+                np.savetxt(fname, rows, fmt="%s", delimiter=",", header="vd,code,bits, mean, min, max", comments="")
                 print("saved", fname)
             elif args.test == "ramp":
                 pass
