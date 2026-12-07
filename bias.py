@@ -34,7 +34,7 @@ def set_vout(channel: int, volts: float):
     count = int(vout / FULL_SCALE_V * MAX_COUNT)
     ul.a_out(BOARD_NUM, channel, AO_RANGE, count)
     actual = count * FULL_SCALE_V / MAX_COUNT
-    print(f"VOUT{channel} = {actual:.5f} V (code {count})")
+    # print(f"VOUT{channel} = {actual:.5f} V (code {count})")
 
 def bias_up(cfg):
     """Set the bias voltages to the values in cfg."""

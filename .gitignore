@@ -3,5 +3,9 @@ __pycache__/
 .venv/
 venv/
 .vscode/
-# capture data
+# capture data (ramp sweeps are kept)
 *.csv
+!ramp_*.csv
+
+# reference script, not part of the bench
+adc_bench.py
