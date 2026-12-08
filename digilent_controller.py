@@ -17,16 +17,22 @@ CONV_CYCLES = 16
 START_F = CLK_F / CONV_CYCLES
 START_SYM = 100 * (1 - 1 / CONV_CYCLES) # mostly high, and a short low pulse
 START_PHASE = 360 * (1 - 1 / CONV_CYCLES) # dip at the start of each START period
+START_CH = 'ch2'
 DONE_PIN = 8
+LSB = 1.6 / 256
+LIVE_WINDOW = 0.02
+SINE_LA_RATE = 100e3
+N_CONV, J = 1024, 31
+FIN = START_F * J/ N_CONV
 
 # ----- CLOCK GENERATION -----
-def clk(device, freq):
-    device.analog_output[CLK_CH].setup('square', frequency=freq, amplitude=CLK_AMP, offset=CLK_OFFSET, start=True)
+def clk(device, ch, freq):
+    device.analog_output[ch].setup('square', frequency=freq, amplitude=CLK_AMP, offset=CLK_OFFSET, start=True)
     time.sleep(0.2)
 
 # ----- START SIGNAL GENERATION -----
-def start(device):
-    device.analog_output['ch2'].setup('square', frequency=START_F, amplitude=CLK_AMP, offset=CLK_OFFSET, symmetry = START_SYM, phase = START_PHASE, start=True)
+def start(device, ch, freq):
+    device.analog_output[ch].setup('square', frequency=freq, amplitude=CLK_AMP, offset=CLK_OFFSET, symmetry = START_SYM, phase = START_PHASE, start=True)
     time.sleep(0.2)
 
 # ----- INPUT SIGNAL GENERATION -----
@@ -58,6 +64,62 @@ def measure_freq(bits, rate):
         return 0.0
     period = np.mean(np.diff(edges)) / rate
     return 1 / period
+
+def la_record(device, rate, n):
+    rec = device.digital_input.record(sample_rate=rate, sample_format=16, sample_count=n,
+                                      configure=True, start=True)
+    if rec.lost_samples or rec.corrupted_samples:
+        print(f"WARNING: lost {rec.lost_samples}, corrupted {rec.corrupted_samples}")
+    return np.asarray(rec.data_samples, dtype=np.uint16)
+
+def codes_at_done(data, delay=1):
+    done = get_bit(data, DONE_PIN)
+    edges = np.flatnonzero(np.diff(done.astype(int)) == 1) + 1
+    idx = edges + delay
+    return (data[idx[idx < len(data)]] & 0xFF).astype(int)
+
+def align(codes, level=128):
+    up = np.flatnonzero((codes[:-1] < level) & (codes[1:] >= level))
+    return codes[up[0]:] if len(up) else codes
+
+def live_sine(device):
+    sc = device.analog_input
+    sc['ch1'].setup(range=5.0); sc['ch2'].setup(range=5.0)
+    sc.setup_edge_trigger(channel=0, slope='rising', level=SINE_OFFSET, mode='auto')
+    t_in = np.arange(SCOPE_BUFFER_SIZE) / SCOPE_SAMPLE_RATE * 1e3
+    n_la = int(LIVE_WINDOW * SINE_LA_RATE)
+
+    plt.ion()
+    fig, (ax_in, ax_out) = plt.subplots(2, 1, sharex=True)
+    l_p, = ax_in.plot(t_in, np.zeros_like(t_in), label='VIN+')
+    l_n, = ax_in.plot(t_in, np.zeros_like(t_in), label='VIN-')
+    l_d, = ax_in.plot(t_in, np.zeros_like(t_in), label='VIN+ - VIN-')
+    l_adc, = ax_out.plot([], [], ".-", ms=3)
+    ax_in.set_ylim(-1, 1.8); ax_in.legend(loc="upper right"); ax_in.set_ylabel("input (V)")
+    ax_out.set_ylim(-0.85, 0.85); ax_out.set_ylabel("ADC -> vd (V)"); ax_out.set_xlabel("time (ms)")
+    ax_out.set_xlim(0, SCOPE_WINDOW * 1e3)
+
+    while plt.fignum_exists(fig.number):
+        v1, v2 = capture(sc, SCOPE_SAMPLE_RATE, SCOPE_BUFFER_SIZE) #input
+        codes = align(codes_at_done(la_record(device, SINE_LA_RATE, n_la))) # output
+        l_p.set_ydata(v1); l_n.set_ydata(v2); l_d.set_ydata(v1 - v2)
+        t_out = np.arange(len(codes)) / START_F * 1e3
+        l_adc.set_data(t_out, (codes + 0.5) * LSB - 0.8) # codes -> volts
+        plt.pause(0.05)
+
+def save_sine(device, label=""):
+    n = int((N_CONV + 50) * SINE_LA_RATE / START_F)
+    codes = codes_at_done(la_record(device, SINE_LA_RATE, n))
+    if len(codes) < N_CONV:
+        print(f"WARNING: only {len(codes)} conversions captured (wanted {N_CONV})")
+    codes = codes[:N_CONV]
+    t = np.arange(len(codes)) / START_F
+
+    fname = f"sine_{datetime.now():%Y%m%d_%H%M%S}{label}.csv"
+    np.savetxt(fname, np.column_stack([t, codes]), fmt=["%.7f", "%d"], delimiter=",", 
+               header="t, code", comments="")
+    print(f"Saved {fname} ({len(codes)} codes, fs={START_F:.0f}, fin={FIN:.4f}")
+
     
 # ----- SCOPE -----
 def capture(scope, rate, N):
@@ -150,12 +212,11 @@ if __name__ == "__main__":
         bias.connect()
         try:
             bias.bias_up(bias.BIAS)
-            if args.test == "dc":
-                clk(device, CLK_F)
-                start(device)
+            if args.test == "ramp":
+                clk(device, CLK_CH, CLK_F)
+                start(device, START_CH, START_F)
                 codes, done = read_codes(device, LA_RATE, LA_N)
                 check_done(done, LA_RATE, START_F)
-                vals = np.linspace(-0.75, 0.75, 17)
                 rows = []
                 for vd in np.arange(-0.85, 0.85, 0.001):
                     bias.set_vin_diff(bias.BIAS["vcm"], vd)
@@ -168,11 +229,27 @@ if __name__ == "__main__":
                 fname = f"ramp_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
                 np.savetxt(fname, rows, fmt="%s", delimiter=",", header="vd,code,bits, mean, min, max", comments="")
                 print("saved", fname)
-            elif args.test == "ramp":
-                pass
+            elif args.test == "dc":
+                clk(device, CLK_CH, CLK_F)
+                start(device, START_CH, START_F)
+                codes, done = read_codes(device, LA_RATE, LA_N)
+                check_done(done, LA_RATE, START_F)
+                vd = 0.5
+                bias.set_vin_diff(bias.BIAS["vcm"], vd)
+                time.sleep(0.05)
+                codes, done = read_codes(device, LA_RATE, LA_N)
+                m = int(np.median(codes))
+                print(f"vd={vd:+.3f} V, code={m:3d}, bits={m:08b}")
+                scope(device, trigger_level=CLK_OFFSET)
             elif args.test == "sine":
-                pass
-            # scope(device, trigger_level=SINE_OFFSET)
+                clk(device, CLK_CH, CLK_F)
+                start(device, START_CH, START_F)
+                codes, done = read_codes(device, LA_RATE, LA_N)
+                check_done(done, LA_RATE, START_F)
+                input("Turn ON the signal generator, then press Enter ...")
+                live_sine(device)
+                save_sine(device, "_D2stuck")
+                input("Turn OFF the signal generator, then press Enter ...")
         finally:
             stop_all(device)
             bias.bias_down()
