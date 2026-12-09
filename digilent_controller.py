@@ -27,6 +27,16 @@ N_CONV, J = 1024, 31
 FIN = START_F * J/ N_CONV
 
 # ----- CLOCK GENERATION -----
+def clk_and_start(device):
+    ao = device.analog_output
+    ao['ch1'].setup('square', frequency=CLK_F, amplitude=CLK_AMP, offset=CLK_OFFSET, start=False)
+    ao['ch2'].setup('square', frequency=START_F, amplitude=CLK_AMP, offset=CLK_OFFSET,
+                    symmetry=START_SYM, phase=START_PHASE, start=False)
+    ao['ch2'].master = 0              # W2 is started by W1
+    ao['ch2'].configure(start=False)
+    ao['ch1'].configure(start=True)   # both outputs start on the same tick
+    time.sleep(0.2)
+
 def clk(device, ch, freq):
     device.analog_output[ch].setup('square', frequency=freq, amplitude=CLK_AMP, offset=CLK_OFFSET, start=True)
     time.sleep(0.2)
@@ -214,8 +224,9 @@ if __name__ == "__main__":
         try:
             bias.bias_up(bias.BIAS)
             if args.test == "ramp":
-                clk(device, CLK_CH, CLK_F)
-                start(device, START_CH, START_F)
+                # clk(device, CLK_CH, CLK_F)
+                # start(device, START_CH, START_F)
+                clk_and_start(device)
                 codes, done = read_codes(device, LA_RATE, LA_N)
                 check_done(done, LA_RATE, START_F)
                 rows = []
@@ -231,8 +242,7 @@ if __name__ == "__main__":
                 np.savetxt(fname, rows, fmt="%s", delimiter=",", header="vd,code,bits, mean, min, max", comments="")
                 print("saved", fname)
             elif args.test == "dc":
-                clk(device, CLK_CH, CLK_F)
-                start(device, START_CH, START_F)
+                clk_and_start(device)
                 codes, done = read_codes(device, LA_RATE, LA_N)
                 check_done(done, LA_RATE, START_F)
                 vd = 0.5
@@ -243,8 +253,7 @@ if __name__ == "__main__":
                 print(f"vd={vd:+.3f} V, code={m:3d}, bits={m:08b}")
                 scope(device, trigger_level=CLK_OFFSET)
             elif args.test == "sine":
-                clk(device, CLK_CH, CLK_F)
-                start(device, START_CH, START_F)
+                clk_and_start(device)
                 codes, done = read_codes(device, LA_RATE, LA_N)
                 check_done(done, LA_RATE, START_F)
                 input("Turn ON the signal generator, then press Enter ...")
