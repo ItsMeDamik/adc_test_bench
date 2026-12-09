@@ -7,7 +7,8 @@ import bias
 from datetime import datetime
 
 # ----- CONFIGURATION -----
-SINE_F, SINE_AMP, SINE_OFFSET = 1000, 0.4, 0.5
+# SINE_F = 1e3
+SINE_AMP, SINE_OFFSET = 0.4, 0.5
 CLK_AMP, CLK_OFFSET, CLK_F, CLK_CH = 0.85, 0.9, 1e5, 'ch1'
 SCOPE_BUFFER_SIZE = 8192
 SCOPE_WINDOW = 0.01
