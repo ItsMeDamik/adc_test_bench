@@ -7,6 +7,7 @@ Optionally pass --input <csv with t,vdiff> to overlay a measured input instead.
 import argparse
 import numpy as np
 import matplotlib.pyplot as plt
+from adc_analysis import read_run_csv
 
 VREF_P, VREF_N, NBITS = 0.9, 0.1, 8
 FS = VREF_P - VREF_N                 # differential full scale = +/-FS
@@ -69,8 +70,8 @@ def main():
     ap.add_argument("--out", help="save PNG here instead of showing")
     args = ap.parse_args()
 
-    d = np.genfromtxt(args.csv, delimiter=",", skip_header=1)
-    t, code = d[:, 0], d[:, 1]
+    _, d = read_run_csv(args.csv)            # old "t, code" files and new "# key=value" files
+    t, code = d["t"], d["code"].astype(float)
     ok = (code > CLIP_LO) & (code < CLIP_HI)
     f, amp, ph, off = sine_fit(t, code, ok)
     fs = 1 / (t[1] - t[0])
