@@ -24,11 +24,11 @@ from ctypes import cdll, c_int, c_ubyte, c_double, c_uint16, byref, create_strin
 
 # ----- CONFIGURATION -----
 SINE_AMP, SINE_OFFSET = 0.4, 0.5
-CLK_AMP, CLK_OFFSET, CLK_F, CLK_CH = 0.85, 0.9, 1e5, 'ch1'
+CLK_AMP, CLK_OFFSET, CLK_F, CLK_CH = 0.85, 0.9, 1.6e6, 'ch1'
 SCOPE_BUFFER_SIZE = 8192
 SCOPE_WINDOW = 0.01
 SCOPE_SAMPLE_RATE = SCOPE_BUFFER_SIZE / SCOPE_WINDOW
-LA_RATE, LA_N = 1e6, 4096          # only for the free-running DONE frequency check
+LA_RATE, LA_N = 10e6, 4096         # only for the free-running DONE frequency check
 CONV_CYCLES = 16
 START_F = CLK_F / CONV_CYCLES
 START_SYM = 100 * (1 - 1 / CONV_CYCLES) # mostly high, and a short low pulse
@@ -46,7 +46,7 @@ RAMP_N = 32          # conversions per ramp step
 
 # live sine view: scope buffer is centred on the trigger (a DONE edge at t=0) and
 # spans -LIVE_WINDOW..+LIVE_WINDOW; the LA records codes from t=0 onward
-LIVE_WINDOW = 0.01
+LIVE_WINDOW = 1e-3   # 1 ms = 100 conversions at 100 kS/s
 LIVE_SCOPE_N = 8192
 LIVE_SCOPE_RATE = LIVE_SCOPE_N / (2 * LIVE_WINDOW)
 LIVE_N_CODES = int(np.ceil(LIVE_WINDOW * START_F)) + 1
